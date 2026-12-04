@@ -289,8 +289,8 @@ window.addEventListener("error", function(e) {
 /* ===== KONFIGURASI (HANYA LINK & PIN) ===== */
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzJ0mOVPtf1moT3VY0zOmjZzlnw27QPFj030FfkOi0vPane6FZTGDG0DL1o3IsMsb_Low/exec";
 const PIN = { sa: "1234", adm: "4321" };
-const ANTRIAN_SLOTS = ["08:30", "09:30", "10:30"]; // 3 slot antrian per stall (08:30 - 11:30)
-const BOOKING_SLOTS = ["08:30", "09:30", "10:30", "13:30", "14:30", "15:30"];
+const ANTRIAN_BDGTS = ["08:30", "09:30", "10:30"]; // 3 slot antrian per stall (08:30 - 11:30)
+const BOOKING_BDGTS = ["08:30", "09:30", "10:30", "13:30", "14:30", "15:30"];
 const BOOKING_DURATION_MINS = 60; // 1 jam per unit
 
 function isBefore25Dec() {
@@ -808,8 +808,27 @@ function sendItem(o) {
       if (done) return;
       done = true;
       cleanup();
-      if (resp && resp.ok) resolve(resp);
-      else reject(new Error(resp?.error || "Gagal simpan"));
+      if (resp && resp.ok) {
+        // Jika server mengoreksi/menerbitkan no_antrian resmi anti-bentrok, update di memori lokal
+        if (resp.no_antrian && o.record && o.record.no_antrian !== resp.no_antrian) {
+          o.record.no_antrian = resp.no_antrian;
+          const idx = recs.findIndex(x => x.id === o.record.id);
+          if (idx >= 0) {
+            recs[idx].no_antrian = resp.no_antrian;
+            sv("sq_recs", recs);
+          }
+          if (typeof doneAntrian !== "undefined" && doneAntrian && doneAntrian.id === o.record.id) {
+            doneAntrian.no_antrian = resp.no_antrian;
+          }
+          if (typeof done !== "undefined" && done && done.id === o.record.id) {
+            done.no_antrian = resp.no_antrian;
+          }
+          if (typeof render === "function") render();
+        }
+        resolve(resp);
+      } else {
+        reject(new Error(resp?.error || "Gagal simpan"));
+      }
     };
 
     script.onerror = function() {
@@ -1123,8 +1142,16 @@ function testConn() {
 
 /* ===== LOGIKA NOMOR ANTRIAN & RECORD ===== */
 function nextNo(d, s = activeSite) {
-  const n = recs.filter(r => (r.site || "").toUpperCase() === (s || "").toUpperCase() && r.tanggal === d).length + 1;
-  return "A" + String(n).padStart(3, "0");
+  const siteRecs = recs.filter(r => (r.site || "").toUpperCase() === (s || "").toUpperCase() && r.tanggal === d);
+  let maxNum = 0;
+  siteRecs.forEach(r => {
+    const m = String(r.no_antrian || "").match(/\d+/);
+    if (m) {
+      const val = parseInt(m[0], 10);
+      if (val > maxNum) maxNum = val;
+    }
+  });
+  return "A" + String(maxNum + 1).padStart(3, "0");
 }
 
 function create(f, d, src, forceIgnoreQuota = false) {
@@ -1587,8 +1614,11 @@ function closeConfirmAntrianModal() {
   pendingAntrian = null;
 }
 
+let isSubmittingAntrian = false;
 function executeConfirmedAntrian() {
+  if (isSubmittingAntrian) return;
   if (!pendingAntrian) return;
+  isSubmittingAntrian = true;
   const p = pendingAntrian;
   const modal = $("#modalConfirmAntrian");
   if (modal) modal.classList.add("hide");
@@ -1599,6 +1629,7 @@ function executeConfirmedAntrian() {
     doneAntrian = created;
     render();
   }
+  setTimeout(() => { isSubmittingAntrian = false; }, 1500);
 }
 
 function submitWalkinClicked() {
@@ -1623,8 +1654,11 @@ function closeConfirmBookingModal() {
   pendingBooking = null;
 }
 
+let isSubmittingBooking = false;
 function executeConfirmedBooking() {
+  if (isSubmittingBooking) return;
   if (!pendingBooking) return;
+  isSubmittingBooking = true;
   const p = pendingBooking;
   const modal = $("#modalConfirmBooking");
   if (modal) modal.classList.add("hide");
@@ -1635,6 +1669,7 @@ function executeConfirmedBooking() {
     done = created;
     render();
   }
+  setTimeout(() => { isSubmittingBooking = false; }, 1500);
 }
 
 /* ===== TAMPILAN VIEW ===== */
@@ -1765,9 +1800,9 @@ function vAntrian() {
       <button type="button" class="btn sm" style="border-radius:4px;background:var(--pri)" onclick="switchView('book')">Beralih ke Booking Service →</button>
     </div>
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+      <div style="margin-bottom:12px">
         <h2>Form Ambil Antrian Service</h2>
-        <div class="tag s-Hadir" style="cursor:default;" title="Cabang Bengkel: BDG (Paten)">Cabang: <b id="antrianSiteTag">BDG</b></div>
+        <span id="antrianSiteTag" style="display:none"></span>
       </div>
       <div id="fa">
         <div class="g2">
@@ -1886,10 +1921,6 @@ function vBook() {
   }
   const t = tomorrow();
   return `
-    ${isBefore25Dec() ? `
-    <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <button type="button" class="btn sm" style="border-radius:4px;background:var(--red)" onclick="switchView('antrian')">← Beralih ke Ambil Antrian</button>
-    </div>` : ""}
     <div class="card">
       <div id="fb">
         <div class="g2">
@@ -2345,16 +2376,19 @@ function exportDataToExcel() {
     "Waktu Check-in",
     "Waktu Mulai (Create Case)",
     "Waktu Selesai (Invoice)",
-    "Lama Tunggu",
-    "Lama Pengerjaan",
+    "Lama Tunggu (Mulai - Dibuat)",
+    "Lama Proses SCL (Selesai - Mulai)",
+    "Total Waktu (Selesai - Dibuat)",
     "Waktu Dibuat Sistem"
   ];
 
   const rows = [headers];
 
   sorted.forEach((r, idx) => {
-    const waitStr = (r.checkin && r.mulai) ? dur(mins(r.checkin, r.mulai)) : "-";
+    const tDibuat = r.dibuat || r.checkin;
+    const waitStr = (r.mulai && tDibuat) ? dur(mins(tDibuat, r.mulai)) : "-";
     const svcStr = (r.mulai && r.selesai) ? dur(mins(r.mulai, r.selesai)) : "-";
+    const totStr = (r.selesai && tDibuat) ? dur(mins(tDibuat, r.selesai)) : "-";
 
     rows.push([
       idx + 1,
@@ -2376,6 +2410,7 @@ function exportDataToExcel() {
       r.selesai ? hm(r.selesai) + " WIB" : "-",
       waitStr,
       svcStr,
+      totStr,
       r.dibuat ? (r.dibuat.replace("T", " ").slice(0, 19)) : "-"
     ]);
   });
@@ -2560,9 +2595,13 @@ function vAdm() {
   const av = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
   // HANYA hitung durasi pengerjaan untuk antrian (Walk-in), yang booking tidak usah dihitung
   const antrianOnly = L.filter(r => r.sumber !== "Booking");
-  const tg = antrianOnly.filter(r => r.mulai).map(r => mins(r.checkin, r.mulai));
-  const sv_ = antrianOnly.filter(r => r.selesai).map(r => mins(r.mulai, r.selesai));
-  const tt = antrianOnly.filter(r => r.selesai).map(r => mins(r.checkin, r.selesai));
+  // Rumus Audit Waktu Layanan:
+  // Tunggu = mulai − dibuat
+  const tg = antrianOnly.filter(r => r.mulai && (r.dibuat || r.checkin)).map(r => mins(r.dibuat || r.checkin, r.mulai));
+  // Proses (SCL) = selesai − mulai
+  const sv_ = antrianOnly.filter(r => r.selesai && r.mulai).map(r => mins(r.mulai, r.selesai));
+  // Total = selesai − dibuat
+  const tt = antrianOnly.filter(r => r.selesai && (r.dibuat || r.checkin)).map(r => mins(r.dibuat || r.checkin, r.selesai));
   const c = s => L.filter(r => r.status === s).length;
   const days = [...Array(14)].map((_, i) => {
     const d = new Date(); d.setDate(d.getDate() + i);
@@ -2598,12 +2637,12 @@ function vAdm() {
           <th>No</th>
           <th>Konsumen</th>
           <th style="white-space:nowrap">Jam Booking / Masuk</th>
-          <th>Ambil Antrian</th>
-          <th>Create Case</th>
-          <th>Invoice</th>
-          <th>Tunggu</th>
-          <th>Create SCL</th>
-          <th>Total</th>
+          <th>Waktu Dibuat</th>
+          <th>Mulai (Create SCL)</th>
+          <th>Selesai (Invoice)</th>
+          <th>Tunggu (Mulai - Dibuat)</th>
+          <th>Proses (Selesai - Mulai)</th>
+          <th>Total (Selesai - Dibuat)</th>
           <th>Status</th>
         </tr>
         ${L.map(r => {
@@ -2619,10 +2658,10 @@ function vAdm() {
               <br><span class="note">${esc(r.plat)}</span>
             </td>
             <td style="white-space:nowrap">${jamDisplay}</td>
-            <td>${hm(r.checkin)}</td><td>${hm(r.mulai)}</td><td>${hm(r.selesai)}</td>
-            <td>${r.sumber === "Booking" || r.status === "Batal" ? '<span class="note" style="color:#888">- (Booking)</span>' : lv(r.checkin, r.mulai)}</td>
-            <td>${r.sumber === "Booking" ? '<span class="note" style="color:#888">- (Booking)</span>' : lv(r.mulai, r.selesai)}</td>
-            <td>${r.sumber === "Booking" || r.status === "Batal" ? '<span class="note" style="color:#888">- (Booking)</span>' : lv(r.checkin, r.selesai)}</td>
+            <td>${hm(r.dibuat || r.checkin)}</td><td>${hm(r.mulai)}</td><td>${hm(r.selesai)}</td>
+            <td>${r.sumber === "Booking" || r.status === "Batal" ? '<span class="note" style="color:#888">- (Booking)</span>' : lv(r.dibuat || r.checkin, r.mulai)}</td>
+            <td>${r.sumber === "Booking" || r.status === "Batal" ? '<span class="note" style="color:#888">- (Booking)</span>' : (!r.mulai ? '<span class="note" style="color:#888">-</span>' : lv(r.mulai, r.selesai))}</td>
+            <td>${r.sumber === "Booking" || r.status === "Batal" ? '<span class="note" style="color:#888">- (Booking)</span>' : (!r.mulai ? '<span class="note" style="color:#888">-</span>' : lv(r.dibuat || r.checkin, r.selesai))}</td>
             <td><span class="tag ${statusClass(r.status)}">${statusLabel(r.status)}</span></td>
           </tr>
           `;
