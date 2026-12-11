@@ -14,7 +14,7 @@
 *{box-sizing:border-box}html,body{margin:0}
 body{font:15px/1.45 Barlow,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 
-header{background:#16181B;color:#fff;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 20px;border-bottom:4px solid var(--red)}
+header{background:#16181B;color:#fff;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 2mm;border-bottom:4px solid var(--red);box-sizing:border-box}
 header h1{font:700 22px 'Barlow Condensed',sans-serif;margin:0;letter-spacing:.3px;display:flex;align-items:center;gap:8px}
 
 .site-badge{background:#25292E;border:1px solid #3C424B;color:#fff;padding:5px 12px;border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background 0.2s}
@@ -32,7 +32,7 @@ nav button.on{background:var(--red);color:#fff;border-color:var(--red)}
 .btn-sync.spinning #syncIcon{display:inline-block;animation:spin 0.8s linear infinite}
 @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 
-main{max-width:1100px;margin:0 auto;padding:20px}
+main{max-width:100%;width:100%;margin:0;padding:14px 2mm;box-sizing:border-box}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:18px;box-shadow:0 1px 3px rgba(0,0,0,0.05)}
 h2{font:700 20px 'Barlow Condensed',sans-serif;margin:0 0 12px;text-transform:uppercase;letter-spacing:.3px}
 label{display:block;font-weight:500;font-size:13px;color:var(--mut);margin-bottom:10px}
@@ -90,7 +90,8 @@ th{font-size:12.5px;color:var(--mut);font-weight:600}
 .hide{display:none !important}
 
 /* Modal Styling */
-.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;z-index:999;backdrop-filter:blur(3px);padding:16px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;z-index:999;backdrop-filter:blur(3px);padding:16px;overscroll-behavior:contain;overflow-y:auto}
+html.modal-open,body.modal-open{overflow:hidden !important;overscroll-behavior:none}
 .modal-card{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:24px;width:100%;max-width:380px;box-shadow:0 12px 36px rgba(0,0,0,0.4)}
 .modal-card h3{margin:0 0 8px;font:700 22px 'Barlow Condensed';text-transform:uppercase}
 .modal-err{background:#FCE8E6;color:#C5221F;padding:8px 12px;border-radius:4px;font-size:13px;font-weight:600;margin:10px 0}
@@ -109,11 +110,11 @@ th{font-size:12.5px;color:var(--mut);font-weight:600}
 
 /* RESPONSIF HP: PADDING KANAN KIRI 1MM */
 @media (max-width: 768px) {
-  body { padding: 0 1mm; box-sizing: border-box; }
-  header { padding: 8px 1mm; gap: 8px; }
+  body { padding: 0; box-sizing: border-box; }
+  header { padding: 8px 2mm; gap: 8px; }
   header h1 { font-size: 18px; }
   nav button { flex:1;width:auto;min-width:0;height:40px;min-height:40px;font-size:13px;font-weight:700;box-sizing:border-box;padding:0 4px;white-space:nowrap; }
-  main { padding: 8px 1mm; max-width: 100%; width: 100%; box-sizing: border-box; }
+  main { padding: 8px 2mm; max-width: 100%; width: 100%; box-sizing: border-box; }
   .card { padding: 10px 8px; margin-bottom: 10px; width: 100%; box-sizing: border-box; }
   .kpis { grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .kpi { padding: 8px 8px; }
@@ -302,7 +303,63 @@ function isDateBefore25Dec(d) {
   return d < "2026-12-25";
 }
 
+
+function getSiteConfigObj(s = activeSite) {
+  const k = (s || activeSite || "").toUpperCase();
+  if (!cfg.siteQuotas) cfg.siteQuotas = {};
+  if (!cfg.siteQuotas[k]) cfg.siteQuotas[k] = {};
+  return cfg.siteQuotas[k];
+}
+
+function getStallTech(stallName, s = activeSite) {
+  const sq = getSiteConfigObj(s);
+  return (sq.stallTechs && sq.stallTechs[stallName]) ? String(sq.stallTechs[stallName]).trim() : "";
+}
+
+function getHolidayNote(d, s = activeSite) {
+  if (!d) return "";
+  const sq = getSiteConfigObj(s);
+  if (!sq.holidays || typeof sq.holidays !== "object") return "";
+  if (Array.isArray(sq.holidays)) {
+    return sq.holidays.includes(d) ? "Tanggal Merah / Hari Libur" : "";
+  }
+  return sq.holidays[d] !== undefined ? (String(sq.holidays[d] || "").trim() || "Tanggal Merah / Hari Libur") : "";
+}
+
+function isHolidayDate(d, s = activeSite) {
+  if (!d) return false;
+  const sq = getSiteConfigObj(s);
+  if (!sq.holidays || typeof sq.holidays !== "object") return false;
+  if (Array.isArray(sq.holidays)) return sq.holidays.includes(d);
+  return Object.prototype.hasOwnProperty.call(sq.holidays, d);
+}
+
+function getNextOpenBookingDate(startDate, s = activeSite) {
+  let d = startDate;
+  for (let i = 0; i < 30; i++) {
+    if (!isHolidayDate(d, s) && getBookingSlotsForDate(d).length > 0) return d;
+    const dt = new Date(d + "T00:00:00");
+    dt.setDate(dt.getDate() + 1);
+    d = new Date(dt - dt.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  }
+  return startDate;
+}
+
+function getUpcomingHolidaysHtml(s = activeSite) {
+  const sq = getSiteConfigObj(s);
+  if (!sq.holidays || typeof sq.holidays !== "object") return "";
+  const entries = Array.isArray(sq.holidays)
+    ? sq.holidays.map(d => [d, "Libur"])
+    : Object.entries(sq.holidays);
+  const t = today();
+  const upcoming = entries.filter(([d]) => d >= t).sort((a, b) => a[0].localeCompare(b[0]));
+  if (upcoming.length === 0) return "";
+  const listStr = upcoming.slice(0, 5).map(([d, note]) => `<b>${fmtD(d)}</b>${note && note !== "Tanggal Merah / Hari Libur" ? " (" + esc(note) + ")" : ""}`).join(", ");
+  return `<div style="font-size:11.5px;color:#C5221F;margin-top:4px;font-weight:600">🚫 Tanggal Merah (Bengkel Tutup): ${listStr}${upcoming.length > 5 ? ", ..." : ""}</div>`;
+}
+
 function getBookingSlotsForDate(d) {
+  if (d && isHolidayDate(d, activeSite)) return []; // Tanggal merah / libur tutup
   if (isDateBefore25Dec(d)) {
     // SEBELUM 25 DESEMBER 2026: Slot Booking Siang - Sore (Semula)
     if (!d) return ["12:30", "13:30", "14:30", "15:30"];
@@ -561,15 +618,15 @@ function siteStallsOf(d, s = activeSite) {
   // 1. Cek tanggal khusus jika ada override khusus tanggal di admin
   if (sq && sq.perDate && sq.perDate[d] != null) return Math.max(1, sq.perDate[d]);
 
-  // 2. Prioritaskan konfigurasi stall cabang yang disimpan admin
-  if (sq && sq.stalls != null && !isNaN(parseInt(sq.stalls, 10))) {
-    return Math.max(1, parseInt(sq.stalls, 10));
-  }
-
-  // 3. Baca dari Kolom C sheet SITE jika tersedia
+  // 2. Prioritaskan jumlah stall dari Kolom C sheet SITE Google Sheet (dan cache sync Admin)
   if (siteStalls && siteStalls[siteKey] != null) {
     const sVal = parseInt(siteStalls[siteKey], 10);
     if (!isNaN(sVal) && sVal > 0) return sVal;
+  }
+
+  // 3. Fallback ke konfigurasi stall cabang yang disimpan di tab Pengaturan
+  if (sq && sq.stalls != null && !isNaN(parseInt(sq.stalls, 10))) {
+    return Math.max(1, parseInt(sq.stalls, 10));
   }
 
   // 4. Fallback ke konfigurasi kuota atau default (2 stall)
@@ -906,16 +963,18 @@ function saveRec(r) {
 function saveCfg() {
   sv("sq_cfg", cfg);
   const k = activeSite.toUpperCase();
-  const sNum = (cfg.siteQuotas && cfg.siteQuotas[k] && cfg.siteQuotas[k].stalls)
-    ? cfg.siteQuotas[k].stalls
-    : siteStallsOf(today());
+  const sq = cfg.siteQuotas?.[k] || {};
+  const sNum = sq.stalls || siteStallsOf(today());
   post({
     action: "settings",
     site: activeSite,
     settings: {
       stalls: sNum,
       quota: siteBookingQuotaOf(today()),
-      perDate: cfg.siteQuotas?.[k]?.perDate || {}
+      perDate: sq.perDate || {},
+      stallTechs: sq.stallTechs || {},
+      holidays: sq.holidays || {},
+      breakState: sq.breakState || { active: false, startedAt: "", history: [] }
     }
   });
 }
@@ -986,7 +1045,7 @@ function applyServerData(j) {
   recs = [...otherSiteRecs, ...activeMap.values()];
   sv("sq_recs", recs);
 
-  // Sinkronisasi stall dan kuota
+  // Sinkronisasi stall, kuota, nama teknisi, dan tanggal merah dari Google Sheet
   if (j.settings) {
     if (!cfg.siteQuotas) cfg.siteQuotas = {};
     const k = activeSite.toUpperCase();
@@ -994,6 +1053,9 @@ function applyServerData(j) {
     if (j.settings.stalls != null) cfg.siteQuotas[k].stalls = j.settings.stalls;
     if (j.settings.quota != null) cfg.siteQuotas[k].quota = j.settings.quota;
     if (j.settings.perDate) cfg.siteQuotas[k].perDate = j.settings.perDate;
+    if (j.settings.stallTechs && typeof j.settings.stallTechs === "object") cfg.siteQuotas[k].stallTechs = j.settings.stallTechs;
+    if (j.settings.holidays && typeof j.settings.holidays === "object") cfg.siteQuotas[k].holidays = j.settings.holidays;
+    if (j.settings.breakState && typeof j.settings.breakState === "object") cfg.siteQuotas[k].breakState = j.settings.breakState;
     sv("sq_cfg", cfg);
   }
 
@@ -1502,11 +1564,15 @@ function openConfirmBookingModal(f) {
   if (d < tomorrow()) {
     return showAlert("Booking service hanya dapat dilakukan mulai tanggal besok (H-1).", "Pilih Tanggal Mulai Besok", "⚠️");
   }
-  if (d === today() && isSlotPassedToday(d, slot)) {
-    return showAlert("Jam booking " + slot + " sudah lewat untuk hari ini. Silakan pilih jam lain.", "Jam Sudah Lewat", "⚠️");
+  if (isHolidayDate(d, activeSite)) {
+    const hNote = getHolidayNote(d, activeSite);
+    return showAlert(`Maaf, tanggal ${fmtD(d)} (${hNote}) adalah Hari Libur / Tanggal Merah. Bengkel tutup dan tidak menerima booking.`, "Bengkel Tutup (Tanggal Merah)", "🚫");
   }
   const slot = f.jam_slot ? f.jam_slot.value : "";
   if (!slot) return showAlert("Pilih jam booking terlebih dahulu.", "Pilih Jam Booking", "⏱️");
+  if (d === today() && isSlotPassedToday(d, slot)) {
+    return showAlert("Jam booking " + slot + " sudah lewat untuk hari ini. Silakan pilih jam lain.", "Jam Sudah Lewat", "⚠️");
+  }
 
   const nama = f.nama ? f.nama.value.trim() : "";
   const hp = f.hp ? f.hp.value.trim() : "";
@@ -1556,7 +1622,8 @@ let pendingAntrian = null;
 
 function openConfirmAntrianModal(f) {
   if (!f) f = getFormObj("fa");
-  const d = f.tgl ? f.tgl.value : "";
+  const d = today();
+  if (f.tgl) f.tgl.value = d;
   const nama = f.nama ? f.nama.value.trim() : "";
   const hp = f.hp ? f.hp.value.trim() : "";
   const plat = f.plat ? f.plat.value.trim().toUpperCase() : "";
@@ -1807,7 +1874,7 @@ function vAntrian() {
       <div id="fa">
         <div class="g2">
           <label>Tanggal Service
-            <input type="date" name="tgl" min="${t}" value="${t}" required onchange="antrianSlotInfo(this.value)">
+            <input type="date" name="tgl" min="${t}" max="${t}" value="${t}" readonly disabled required style="font-weight:700;cursor:not-allowed;opacity:0.95">
           </label>
           <label>Kapasitas & Sisa Slot Antrian
             <input id="slotAntrian" readonly style="font-weight:700">
@@ -1920,17 +1987,18 @@ function vBook() {
       </div>`;
   }
   const t = tomorrow();
+  const defBookDate = getNextOpenBookingDate(t, activeSite);
   return `
     <div class="card">
       <div id="fb">
         <div class="g2">
           <label>Tanggal Service
-            <input type="date" name="tgl" min="${t}" value="${t}" required onchange="slotInfo(this.value)">
+            <input type="date" name="tgl" id="bookDateInput" min="${t}" value="${defBookDate}" required onchange="onBookingDateSelect(this)">
           </label>
           <label>Kapasitas & Sisa Slot Booking
             <input id="slot" readonly style="font-weight:700">
           </label>
-          <label id="lblJamBooking">Pilihan Jam Booking (${isDateBefore25Dec(t) ? "Hanya 12:30 - 15:30 WIB" : "08:30 - 16:30 WIB"})
+          <label id="lblJamBooking">Pilihan Jam Booking (${isDateBefore25Dec(defBookDate) ? "Hanya 12:30 - 15:30 WIB" : "08:30 - 16:30 WIB"})
             <select name="jam_slot" id="jamSlot" required>
               <option value="">Memuat jam...</option>
             </select>
@@ -1966,6 +2034,21 @@ function vBook() {
     </div>`;
 }
 
+
+function onBookingDateSelect(el) {
+  const val = el ? el.value : "";
+  if (val && isHolidayDate(val, activeSite)) {
+    const hNote = getHolidayNote(val, activeSite);
+    slotInfo(val);
+    el.value = "";
+    const slotInput = $("#slot");
+    if (slotInput) slotInput.value = `Bengkel Tutup (${fmtD(val)}: ${hNote}) — Pilih tanggal lain`;
+    showAlert(`Maaf, tanggal ${fmtD(val)} (${hNote}) adalah Hari Libur / Tanggal Merah.\n\nBengkel tutup pada tanggal tersebut dan tidak dapat dipilih untuk booking. Silakan pilih tanggal lain.`, "Bengkel Tutup (Tanggal Merah)", "🚫");
+    return;
+  }
+  slotInfo(val);
+}
+
 function slotInfo(d) {
   const stallsCount = siteStallsOf(d, activeSite);
   const bookingQuota = siteBookingQuotaOf(d, activeSite);
@@ -1984,6 +2067,29 @@ function slotInfo(d) {
     lblJam.firstChild.textContent = "Pilihan Jam Booking (" + (isDateBefore25Dec(d) ? "Hanya 12:30 - 15:30 WIB" : "08:30 - 16:30 WIB") + ")\n";
   }
 
+  if (jamSel) jamSel.disabled = false;
+
+  if (!d) {
+    if (slotInput) {
+      slotInput.value = "Silakan pilih tanggal service yang tersedia";
+      slotInput.style.color = "var(--red)";
+      slotInput.style.borderColor = "var(--red)";
+    }
+    if (jamSel) {
+      jamSel.innerHTML = `<option value="" disabled selected>Pilih tanggal service terlebih dahulu</option>`;
+      jamSel.disabled = true;
+    }
+    if (bb) {
+      bb.disabled = true;
+      bb.textContent = "Pilih Tanggal Service";
+      bb.classList.add("sec");
+      bb.style.background = "#888";
+      bb.style.cursor = "not-allowed";
+      bb.style.opacity = "0.65";
+    }
+    return;
+  }
+
   if (isPast) {
     if (slotInput) {
       slotInput.value = "Booking service hanya dapat dilakukan mulai tanggal besok (H-1).";
@@ -1992,10 +2098,33 @@ function slotInfo(d) {
     }
     if (jamSel) {
       jamSel.innerHTML = `<option value="" disabled selected>Pilih tanggal mulai besok</option>`;
+      jamSel.disabled = true;
     }
     if (bb) {
       bb.disabled = true;
       bb.textContent = "Pilih Tanggal Mulai Besok";
+      bb.classList.add("sec");
+      bb.style.background = "#888";
+      bb.style.cursor = "not-allowed";
+      bb.style.opacity = "0.65";
+    }
+    return;
+  }
+
+  if (isHolidayDate(d, activeSite)) {
+    const hNote = getHolidayNote(d, activeSite);
+    if (slotInput) {
+      slotInput.value = `Bengkel Tutup (Tanggal Merah: ${hNote})`;
+      slotInput.style.color = "var(--red)";
+      slotInput.style.borderColor = "var(--red)";
+    }
+    if (jamSel) {
+      jamSel.innerHTML = `<option value="" disabled selected>Bengkel Tutup (Tanggal Merah)</option>`;
+      jamSel.disabled = true;
+    }
+    if (bb) {
+      bb.disabled = true;
+      bb.textContent = "Bengkel Tutup (Libur)";
       bb.classList.add("sec");
       bb.style.background = "#888";
       bb.style.cursor = "not-allowed";
@@ -2014,6 +2143,7 @@ function slotInfo(d) {
     }
     if (jamSel) {
       jamSel.innerHTML = `<option value="" disabled selected>Bengkel Libur pada hari Minggu</option>`;
+      jamSel.disabled = true;
     }
     if (bb) {
       bb.disabled = true;
@@ -2952,6 +3082,21 @@ if (isBefore25Dec()) {
 
 setInterval(tick, 1000);
 setInterval(() => { pull(); if (view !== "book" && view !== "antrian") render(); }, 120000); // Sinkronisasi tiap 2 menit
+
+function syncModalScrollLock() {
+  const hasOpen = Array.from(document.querySelectorAll(".modal-overlay"))
+    .some(el => !el.classList.contains("hide") && getComputedStyle(el).display !== "none");
+  document.documentElement.classList.toggle("modal-open", hasOpen);
+  document.body.classList.toggle("modal-open", hasOpen);
+}
+try {
+  const modalObs = new MutationObserver(syncModalScrollLock);
+  document.querySelectorAll(".modal-overlay").forEach(el => {
+    modalObs.observe(el, { attributes: true, attributeFilter: ["class", "style"] });
+  });
+  syncModalScrollLock();
+} catch(_) {}
+
 </script>
 
 </body>
